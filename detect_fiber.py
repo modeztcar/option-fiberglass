@@ -19,11 +19,16 @@ from skimage.morphology import remove_small_objects, skeletonize
 MAX_SIDE = 1200  # resize for speed
 
 
-def analyse(path: Path, out_dir: Path) -> dict:
+def load(path: Path) -> np.ndarray:
     img = cv2.imread(str(path))
     scale = MAX_SIDE / max(img.shape[:2])
     if scale < 1:
         img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    return img
+
+
+def analyse(path: Path, out_dir: Path) -> dict:
+    img = load(path)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
 
     # local contrast so that lines on bright sky and in shadow both stand out

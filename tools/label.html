@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Розмітка волокна</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; background: #222; color: #eee; display: flex; flex-direction: column; height: 100vh; }
+  header { padding: 8px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; background: #333; }
+  header label { display: flex; gap: 4px; align-items: center; }
+  button.tool.on { outline: 2px solid #fc0; }
+  #wrap { flex: 1; overflow: hidden; position: relative; cursor: crosshair; }
+  canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; image-rendering: pixelated; }
+  #help { padding: 6px 8px; background: #333; color: #bbb; font-size: 12px; }
+  .sw { display: inline-block; width: 10px; height: 10px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<header>
+  <label>Фото <input type="file" id="photo" accept="image/*"></label>
+  <label>Маска (необов'язково) <input type="file" id="mask" accept="image/png"></label>
+  <span>|</span>
+  <button class="tool" data-tool="1"><span class="sw" style="background:#f22"></span> 1 Волокно</button>
+  <button class="tool" data-tool="2"><span class="sw" style="background:#2cf"></span> 2 Провід ЛЕП</button>
+  <button class="tool" data-tool="0"><span class="sw" style="background:#2a2"></span> 3 Тло (пензель)</button>
+  <button class="tool" data-tool="255"><span class="sw" style="background:#666"></span> 4 Не розмічено (пензель)</button>
+  <button class="tool" data-tool="box">5 Рамка «перевірено»</button>
+  <label>Товщина лінії <input type="number" id="lw" value="5" min="1" max="21" style="width:3em"></label>
+  <label>Пензель <input type="number" id="bw" value="25" min="3" max="151" style="width:4em"></label>
+  <label><input type="checkbox" id="showmask" checked> маска</label>
+  <button id="undo">Скасувати (Ctrl+Z)</button>
+  <button id="save">Зберегти PNG</button>
+  <span id="stat"></span>
+</header>
+<div id="wrap"><canvas id="img"></canvas><canvas id="ov"></canvas></div>
+<div id="help">
+  Лінії (волокно, провід): клацайте точки вздовж лінії, Enter або подвійний клік завершує, Esc скасовує.
+  Пензлі: тягніть мишею. Рамка «перевірено»: все нерозмічене всередині стає тлом, тож спочатку обведіть усі лінії в цій області.
+  Колесо: масштаб. Пробіл + тягнути або права кнопка: зсув. Зберігайте як labels/&lt;номер фото&gt;.png.
+</div>
+<script>
+const MAX_SIDE = 1200, IGNORE = 255;
+const COLORS = { 0: [40, 170, 40, 90], 1: [255, 30, 30, 230], 2: [30, 200, 255, 230], 255: [0, 0, 0, 0] };
+const imgC = document.getElementById('img'), ovC = document.getElementById('ov');
+const ictx = imgC.getContext('2d'), octx = ovC.getContext('2d');
+const wrap = document.getElementById('wrap');
+let W = 0, H = 0, mask = null, history = [], tool = '1', name = 'mask';
+let view = { s: 1, x: 0, y: 0 }, poly = [], drag = null, boxStart = null, hover = null;
+
+function setView() {
+  for (const c of [imgC, ovC]) c.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`;
+}
+function toPx(e) {
+  const r = wrap.getBoundingClientRect();
+  return [(e.clientX - r.left - view.x) / view.s, (e.clientY - r.top - view.y) / view.s];
+}
+function pushHistory() { history.push(mask.slice()); if (history.length > 30) history.shift(); }
+
+function disc(cx, cy, r, v) {
+  const r2 = r * r, x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(W - 1, Math.ceil(cx + r));
+  const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(H - 1, Math.ceil(cy + r));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++)
+    if ((x - cx) ** 2 + (y - cy) ** 2 <= r2) mask[y * W + x] = v;
+}
+function stroke(a, b, r, v) {
+  const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.max(0.5, r / 2)));
+  for (let i = 0; i <= n; i++) disc(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, r, v);
+}
+
+function render() {
+  octx.clearRect(0, 0, W, H);
+  if (!mask) return;
+  if (document.getElementById('showmask').checked) {
+    const d = octx.createImageData(W, H);
+    for (let i = 0; i < mask.length; i++) d.data.set(COLORS[mask[i]] || [255, 0, 255, 255], i * 4);
+    octx.putImageData(d, 0, 0);
+  }
+  octx.lineWidth = 1 / view.s;
+  if (poly.length) {
+    octx.strokeStyle = tool === '2' ? '#2cf' : '#f22';
+    octx.beginPath(); poly.forEach((p, i) => i ? octx.lineTo(...p) : octx.moveTo(...p));
+    if (hover) octx.lineTo(...hover);
+    octx.stroke();
+  }
+  if (boxStart && hover) {
+    octx.strokeStyle = '#fc0';
+    octx.strokeRect(boxStart[0], boxStart[1], hover[0] - boxStart[0], hover[1] - boxStart[1]);
+  }
+  const c = [0, 0, 0]; for (const v of mask) if (v < 3) c[v]++;
+  const n = W * H / 100;
+  document.getElementById('stat').textContent =
+    `${name}: тло ${(c[0] / n).toFixed(1)}%, волокно ${(c[1] / n).toFixed(2)}%, провід ${(c[2] / n).toFixed(2)}%`;
+}
+
+function finishPoly() {
+  if (poly.length > 1) {
+    pushHistory();
+    const r = (+document.getElementById('lw').value) / 2;
+    for (let i = 1; i < poly.length; i++) stroke(poly[i - 1], poly[i], r, +tool);
+  }
+  poly = []; render();
+}
+
+document.getElementById('photo').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  name = f.name.replace(/\.[^.]+$/, '');
+  const im = new Image();
+  im.onload = () => {
+    const s = Math.min(1, MAX_SIDE / Math.max(im.width, im.height));  // same size as detect_fiber.load()
+    W = Math.round(im.width * s); H = Math.round(im.height * s);
+    for (const c of [imgC, ovC]) { c.width = W; c.height = H; }
+    ictx.imageSmoothingQuality = 'high';
+    ictx.drawImage(im, 0, 0, W, H);
+    mask = new Uint8Array(W * H).fill(IGNORE); history = [];
+    view.s = Math.min(wrap.clientWidth / W, wrap.clientHeight / H); view.x = view.y = 0;
+    setView(); render();
+  };
+  im.src = URL.createObjectURL(f);
+};
+
+document.getElementById('mask').onchange = e => {
+  const f = e.target.files[0]; if (!f || !mask) return alert('Спершу відкрийте фото');
+  const im = new Image();
+  im.onload = () => {
+    if (im.width !== W || im.height !== H) return alert(`Розмір маски ${im.width}×${im.height}, а фото ${W}×${H}`);
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+    const d = x.getImageData(0, 0, W, H).data;
+    pushHistory();
+    for (let i = 0; i < mask.length; i++) mask[i] = d[i * 4];
+    render();
+  };
+  im.src = URL.createObjectURL(f);
+};
+
+document.getElementById('save').onclick = () => {
+  if (!mask) return;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'), d = x.createImageData(W, H);
+  for (let i = 0; i < mask.length; i++) d.data.set([mask[i], mask[i], mask[i], 255], i * 4);
+  x.putImageData(d, 0, 0);
+  c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name + '.png'; a.click(); });
+};
+
+function setTool(t) {
+  tool = t; poly = []; boxStart = null;
+  document.querySelectorAll('button.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  render();
+}
+document.querySelectorAll('button.tool').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+document.getElementById('undo').onclick = () => { if (history.length) { mask = history.pop(); render(); } };
+document.getElementById('showmask').onchange = render;
+setTool('1');
+
+let space = false;
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type === 'number') return;
+  if (e.code === 'Space') { space = true; e.preventDefault(); }
+  if (e.key === 'Enter') finishPoly();
+  if (e.key === 'Escape') { poly = []; boxStart = null; render(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); document.getElementById('undo').click(); }
+  const keys = { 1: '1', 2: '2', 3: '0', 4: '255', 5: 'box' };
+  if (keys[e.key] && !e.ctrlKey && !e.metaKey) setTool(keys[e.key]);
+});
+addEventListener('keyup', e => { if (e.code === 'Space') space = false; });
+wrap.oncontextmenu = e => e.preventDefault();
+
+wrap.onwheel = e => {
+  e.preventDefault();
+  const r = wrap.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const k = Math.exp(-e.deltaY * 0.0015), s = Math.min(20, Math.max(0.1, view.s * k));
+  view.x = mx - (mx - view.x) * s / view.s; view.y = my - (my - view.y) * s / view.s; view.s = s;
+  setView(); render();
+};
+wrap.onmousedown = e => {
+  if (!mask) return;
+  if (space || e.button === 2) { drag = { pan: true, x: e.clientX - view.x, y: e.clientY - view.y }; return; }
+  const p = toPx(e);
+  if (tool === '1' || tool === '2') { poly.push(p); render(); return; }
+  if (tool === 'box') { boxStart = p; return; }
+  pushHistory(); drag = { last: p };
+  disc(p[0], p[1], +document.getElementById('bw').value / 2, +tool); render();
+};
+wrap.onmousemove = e => {
+  if (drag && drag.pan) { view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; setView(); return; }
+  hover = mask ? toPx(e) : null;
+  if (drag) { stroke(drag.last, hover, +document.getElementById('bw').value / 2, +tool); drag.last = hover; }
+  if (drag || poly.length || boxStart) render();
+};
+wrap.onmouseup = () => {
+  if (boxStart && hover) {
+    pushHistory();
+    const x0 = Math.max(0, Math.round(Math.min(boxStart[0], hover[0]))), x1 = Math.min(W, Math.round(Math.max(boxStart[0], hover[0])));
+    const y0 = Math.max(0, Math.round(Math.min(boxStart[1], hover[1]))), y1 = Math.min(H, Math.round(Math.max(boxStart[1], hover[1])));
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (mask[y * W + x] === IGNORE) mask[y * W + x] = 0;
+    boxStart = null; render();
+  }
+  drag = null;
+};
+wrap.ondblclick = e => { if (tool === '1' || tool === '2') { poly.pop(); finishPoly(); } };
+</script>
+</body>
+</html>
