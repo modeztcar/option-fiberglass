@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Option Fiberglass promo</title>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;700&family=Golos+Text:wght@500;600&display=swap" rel="stylesheet">
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// Deterministic 15 s promo, 1080x1920. render(t) draws the frame at time t (seconds).
+const W = 1080, H = 1920, C = document.getElementById('c'), X = C.getContext('2d');
+const RED = '#e0301e', SKY = '#1d5fb4';
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2; };
+const out = x => 1 - (1 - clamp(x)) ** 3;
+const img = {};
+function load(n){ return new Promise(r => { const i = new Image(); i.onload = () => r(img[n] = i); i.src = `assets/${n}.jpg`; }); }
+window.ready = Promise.all(['01a','01b','05'].map(load)).then(() => document.fonts.load('700 60px Unbounded', 'Після дронів ПОМ м')).then(() => document.fonts.load('600 40px "Golos Text"', 'Звичайний день м')).then(() => document.fonts.load('500 40px "Golos Text"', 'github')).then(() => document.fonts.ready);
+
+function cover(im, zoom = 1, ox = .5, oy = .5){
+  const s = Math.max(W / im.width, H / im.height) * zoom, w = im.width * s, h = im.height * s;
+  X.drawImage(im, (W - w) * ox, (H - h) * oy, w, h);
+}
+function shade(){
+  const g = X.createLinearGradient(0, H * .52, 0, H);
+  g.addColorStop(0, 'rgba(6,18,36,0)'); g.addColorStop(1, 'rgba(6,18,36,.92)');
+  X.fillStyle = g; X.fillRect(0, H * .5, W, H * .5);
+}
+let curT = 0, curD = 99;
+function caption(lines, t, y = H - 330, size = 76){
+  const fo = clamp((curD - curT - .05) / .3);
+  X.textBaseline = 'alphabetic'; X.textAlign = 'left';
+  lines.forEach((ln, i) => {
+    const k = out((t - i * .14) / .5);
+    X.globalAlpha *= 1; const a = X.globalAlpha;
+    X.globalAlpha = a * k * fo;
+    X.fillStyle = '#fff'; X.font = `700 ${size}px Unbounded`;
+    X.fillText(ln, 72, y + i * size * 1.12 + (1 - k) * 40);
+    X.globalAlpha = a;
+  });
+}
+function tag(text){
+  X.font = '600 34px "Golos Text"'; X.textAlign = 'left';
+  const w = X.measureText(text).width + 44;
+  X.fillStyle = 'rgba(255,255,255,.16)'; round(72, 96, w, 62, 31); X.fill();
+  X.fillStyle = '#fff'; X.fillText(text, 94, 138);
+}
+function round(x, y, w, h, r){ X.beginPath(); X.roundRect(x, y, w, h, r); }
+
+/* scenes: [start, end, draw(localT, dur)] */
+function s1(t, d){ // real photo, slow push in
+  cover(img['05'], 1.1 + t * .035, .5, .4); shade();
+  tag('Option Fiberglass');
+  caption(['Після дронів', 'лишаються', 'кілометри', 'оптоволокна'], t - .2, H - 470);
+}
+let seed;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function s2(t, d){ // drawn scene: frost reveals fibre
+  const f = ease((t - 1.4) / 1.3);
+  const g = X.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#163f7a'); g.addColorStop(1, '#8fbde9');
+  X.fillStyle = g; X.fillRect(0, 0, W, H);
+  // far trees
+  X.fillStyle = `rgb(${Math.round(124 + f * 100)},${Math.round(143 + f * 92)},${Math.round(163 + f * 82)})`;
+  for (let i = 0; i < 9; i++){ X.beginPath(); X.arc(i / 8 * W, H * .78, 110 + (i % 3) * 50, Math.PI, 0); X.fill(); }
+  X.fillStyle = '#f4f8fc'; X.fillRect(0, H * .78, W, H * .22);
+  for (const p of [.2, .8]){ X.fillStyle = '#8a7258'; X.fillRect(p * W - 12, H * .3, 24, H * .5); X.fillStyle = '#6b5640'; X.fillRect(p * W - 70, H * .32, 140, 14); }
+  seed = 11; X.lineCap = 'round';
+  X.strokeStyle = `rgba(255,255,255,${.06 + f * .94})`; X.lineWidth = 1 + f * 4.5;
+  for (let i = 0; i < 30; i++){
+    const x1 = rnd() * 1.4 * W - .2 * W, y1 = H * (.22 + rnd() * .2), x2 = rnd() * 1.4 * W - .2 * W, y2 = H * (.22 + rnd() * .25), s = H * (.04 + rnd() * .2);
+    X.beginPath(); X.moveTo(x1, y1); X.quadraticCurveTo((x1 + x2) / 2, Math.max(y1, y2) + s, x2, y2); X.stroke();
+  }
+  // frost sparkle
+  seed = 5;
+  for (let i = 0; i < 60; i++){ const x = rnd() * W, y = rnd() * H * .7, a = f * (.5 + .5 * Math.sin(t * 6 + i)); X.fillStyle = `rgba(255,255,255,${a * .8})`; X.beginPath(); X.arc(x, y, 3, 0, 7); X.fill(); }
+  shade();
+  tag(t < 1.55 ? 'Звичайний день' : 'Ранок після морозу');
+  if (t < 1.65){ const d0 = curD; curD = curT + clamp((1.6 - t) / .3) * .3 + .05; caption(['Його майже', 'не видно'], t - .15, H - 400); curD = d0; }
+  else caption(['Але іній', 'показує', 'кожну нитку'], t - 1.7, H - 400);
+}
+function s3(t, d){ // detection wipe
+  const z = 1.04 + t * .015;
+  cover(img['01a'], z, .5, .3);
+  const p = ease((t - .4) / 1.6);
+  X.save(); X.beginPath(); X.rect(0, 0, W, H * p); X.clip(); cover(img['01b'], z, .5, .3); X.restore();
+  if (p > 0 && p < 1){ X.fillStyle = '#fff'; X.fillRect(0, H * p - 3, W, 6); }
+  shade(); tag('Детектор ліній');
+  caption(['Детектор', 'знаходить', 'волокно на фото'], t - .1, H - 400);
+}
+function s4(t, d){ // survey map
+  X.fillStyle = '#0b1a2e'; X.fillRect(0, 0, W, H);
+  const cols = 8, rows = 10, gap = 10, cw = (W - 144 - gap * (cols - 1)) / cols, top = 250;
+  const n = Math.floor(ease((t - .2) / 1.9) * cols * rows);
+  let k = 0;
+  for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++){
+    const c = r % 2 ? cols - 1 - q : q, idx = r * cols + q;
+    const v = Math.exp(-((c - 2) ** 2 + (r - 3) ** 2) / 5) * 16 + Math.exp(-((c - 6) ** 2 + (r - 7) ** 2) / 3) * 12;
+    const x = 72 + c * (cw + gap), y = top + r * (cw + gap);
+    if (idx < n){
+      const tt = clamp(v / 15), col = [210 + (224 - 210) * tt, 225 + (48 - 225) * tt, 240 + (30 - 240) * tt].map(Math.round);
+      X.fillStyle = `rgb(${col})`;
+    } else X.fillStyle = '#1b2d45';
+    round(x, y, cw, cw, 12); X.fill();
+    if (idx === n && n < cols * rows){ // drone marker
+      X.strokeStyle = '#fff'; X.lineWidth = 5; round(x - 4, y - 4, cw + 8, cw + 8, 16); X.stroke();
+    }
+  }
+  tag('Обліт дроном');
+  caption(['Мапа показує,', 'де прибирати', 'першим'], t - .1, H - 360, 72);
+}
+function s5(t, d){ // reel
+  X.fillStyle = '#eef4fb'; X.fillRect(0, 0, W, H);
+  const cx = W / 2, cy = 820, FL = 380, CORE = 95;
+  const L = ease((t - .1) / 2.0) * 2400, R = Math.sqrt(CORE ** 2 + L / 2400 * (FL - 20) ** 2 * .85 - L / 2400 * CORE ** 2 * .85);
+  const ang = t * 7 + t * t * 1.5;
+  X.fillStyle = '#c9a676'; X.fillRect(cx - 26, cy, 52, 520); X.fillRect(120, cy + 500, W - 240, 40);
+  X.fillStyle = '#cfe3f5'; X.strokeStyle = '#2c6e9e'; X.lineWidth = 8;
+  X.beginPath(); X.arc(cx, cy, FL, 0, 7); X.fill(); X.stroke();
+  X.fillStyle = '#ffffff'; X.beginPath(); X.arc(cx, cy, R, 0, 7); X.fill();
+  X.strokeStyle = '#a9c3d6'; X.lineWidth = 2;
+  for (let q = CORE + 9; q < R; q += 9){ X.beginPath(); X.arc(cx, cy, q, 0, 7); X.stroke(); }
+  X.fillStyle = '#e8eef3'; X.strokeStyle = '#2c6e9e'; X.lineWidth = 8; X.beginPath(); X.arc(cx, cy, CORE, 0, 7); X.fill(); X.stroke();
+  for (let k = 0; k < 4; k++){ const a = ang + k * Math.PI / 2; X.beginPath(); X.moveTo(cx + Math.cos(a) * 30, cy + Math.sin(a) * 30); X.lineTo(cx + Math.cos(a) * (FL - 20), cy + Math.sin(a) * (FL - 20)); X.stroke(); }
+  X.fillStyle = '#3b4148'; X.beginPath(); X.arc(cx, cy, 26, 0, 7); X.fill();
+  X.strokeStyle = RED; X.lineWidth = 5; X.beginPath(); X.moveTo(0, cy + 430); X.lineTo(cx - 60, cy + 430); X.lineTo(cx, cy + R); X.stroke();
+  X.fillStyle = '#9aa3ad'; X.beginPath(); X.arc(cx - 60, cy + 430, 30, 0, 7); X.fill();
+  // counter
+  X.fillStyle = '#0c1a2b'; X.font = '700 120px Unbounded'; X.textAlign = 'center';
+  X.fillText(Math.round(L).toLocaleString('uk-UA') + ' м', cx, 300);
+  X.font = '600 40px "Golos Text"'; X.fillStyle = '#4a5b6e'; X.fillText('волокна на барабані', cx, 370);
+  X.textAlign = 'left';
+  const a = X.globalAlpha; X.fillStyle = SKY; X.globalAlpha = a; X.fillRect(0, H - 480, W, 480);
+  caption(['Барабан збирає', 'без скляних', 'скалок'], t - .1, H - 330, 70);
+}
+function s6(t, d){ // end card
+  X.fillStyle = SKY; X.fillRect(0, 0, W, H);
+  seed = 3; X.lineCap = 'round'; X.strokeStyle = 'rgba(255,255,255,.22)'; X.lineWidth = 4;
+  for (let i = 0; i < 14; i++){
+    const x1 = rnd() * W * 1.4 - W * .2, x2 = rnd() * W * 1.4 - W * .2, y1 = rnd() * 500, y2 = rnd() * 500, s = 200 + rnd() * 400, k = out(t / 1.2 - i * .03);
+    X.beginPath(); X.moveTo(x1, y1); X.quadraticCurveTo((x1 + x2) / 2, Math.max(y1, y2) + s * k, x2, y2); X.stroke();
+  }
+  const k = out((t - .1) / .6);
+  X.globalAlpha = k; X.fillStyle = '#fff'; X.textAlign = 'left';
+  X.font = '700 124px Unbounded'; X.fillText('Option', 72, 1000 + (1 - k) * 40); X.fillText('Fiberglass', 72, 1140 + (1 - k) * 40);
+  const k2 = out((t - .45) / .6); X.globalAlpha = k2;
+  X.font = '600 44px "Golos Text"'; const tw = X.measureText('Знайти · Позначити · Зібрати').width;
+  X.fillStyle = RED; round(72, 1220, tw + 68, 92, 46); X.fill();
+  X.fillStyle = '#fff'; X.fillText('Знайти · Позначити · Зібрати', 106, 1281);
+  X.globalAlpha = out((t - .7) / .6); X.font = '500 40px "Golos Text"'; X.fillStyle = '#dce9f8';
+  X.fillText('github.com/modeztcar/option-fiberglass', 72, 1730);
+  X.globalAlpha = 1;
+}
+const scenes = [[0, 2.6, s1], [2.4, 6.0, s2], [5.8, 8.6, s3], [8.4, 10.9, s4], [10.7, 13.2, s5], [13.0, 15.01, s6]];
+const XF = .2;
+window.render = t => {
+  X.globalAlpha = 1; X.fillStyle = '#000'; X.fillRect(0, 0, W, H);
+  for (const [a, b, f] of scenes){
+    if (t < a || t > b) continue;
+    X.save(); X.globalAlpha = clamp((t - a) / XF) * (b >= 15 ? 1 : clamp((b - t) / XF)) || (a === 0 && t < XF ? 1 : 0);
+    if (a === 0) X.globalAlpha = clamp((b - t) / XF);
+    curT = t - a; curD = b >= 15 ? 99 : b - a; f(t - a, b - a); X.restore();
+  }
+  // final fade-out of last 0.3 s is skipped: end card holds.
+};
+</script>
+</body>
+</html>
